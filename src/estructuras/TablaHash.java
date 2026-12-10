@@ -18,6 +18,10 @@ public class TablaHash<K, V> {
     private int tamano;
     private static final double FACTOR_CARGA_MAX = 0.75;
 
+    public TablaHash() {
+        this(16);
+    }
+
     @SuppressWarnings("unchecked")
     public TablaHash(int capacidadInicial) {
         this.capacidad = Math.max(16, capacidadInicial);

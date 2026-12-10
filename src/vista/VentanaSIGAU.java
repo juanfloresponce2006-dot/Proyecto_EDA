@@ -5,12 +5,18 @@ import estructuras.ArregloFijo;
 import modelo.Dependencia;
 import modelo.Estudiante;
 import modelo.PersonalAtencion;
+import modelo.RegistroHistorial;
 import modelo.Solicitud;
 import modelo.Usuario;
+import modelo.Ventanilla;
 import pruebas.PruebasUnitariasSemana2;
+import pruebas.PruebasUnitariasSemana3;
 import servicios.BenchmarkSemana2;
+import servicios.BenchmarkSemana3;
+import servicios.GestorHistorial;
 import servicios.GestorSolicitudes;
 import servicios.GestorUsuarios;
+import servicios.GestorVentanillas;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -27,15 +33,18 @@ import java.util.Date;
 
 /**
  * Interfaz gráfica Swing desacoplada para el Sistema Inteligente de Gestión y
- * Optimización de Servicios de Atención Universitaria (SIGAU v1.0).
+ * Optimización de Servicios de Atención Universitaria (SIGAU v2.0 — Semana 03).
  *
- * <p>Se integra directamente con la capa {@code servicios} y el módulo {@code pruebas},
+ * <p>Se integra con la capa {@code servicios} y el módulo {@code pruebas},
  * respetando la arquitectura en 4 capas (RNF-01), las reglas de negocio RN-01 a RN-06
- * y la restricción de no utilizar colecciones de {@code java.util} para los datos
- * del dominio (RN-05).</p>
+ * y la prohibición de colecciones de {@code java.util} para los TAD del dominio (RN-05).</p>
+ *
+ * <p>En Semana 03 incorpora: búsqueda en {@code ListaSimple}, gestión de ventanillas
+ * rotativas mediante {@code ListaCircular}, auditoría con navegación bidireccional
+ * mediante {@code ListaDoble}, y ejecución de pruebas y benchmarks de Semanas 02 y 03.</p>
  *
  * @author Grupo 7 - EPN
- * @version 1.1
+ * @version 2.0
  */
 public class VentanaSIGAU extends JFrame {
 
@@ -83,6 +92,8 @@ public class VentanaSIGAU extends JFrame {
     private JButton btnCambiarEstado;
     private JComboBox<String> cmbPerNuevaPrioridad;
     private JButton btnCambiarPrioridad;
+    private JButton btnPerAsignarVentanilla;
+    private JButton btnPerEliminarSolicitud;
 
     // Componentes: Pestaña 3 - Usuarios y Dependencias
     private JComboBox<String> cmbUsrRol;
@@ -101,10 +112,28 @@ public class VentanaSIGAU extends JFrame {
     private JTextField txtUsrBuscarId;
     private DefaultTableModel modeloTablaDependencias;
 
-    // Componentes: Pestaña 4 - Benchmarks y Pruebas QA
+    // Componentes: Pestaña 4 - Ventanillas Rotativas (ListaCircular)
+    private JComboBox<String> cmbVentSolicitudPendiente;
+    private JComboBox<Dependencia> cmbVentDependenciaFiltro;
+    private DefaultTableModel modeloTablaVentanillas;
+    private JTable tablaVentanillas;
+    private JLabel lblVentEstadoAnillo;
+    private JLabel lblVentDiagramaAnillo;
+
+    // Componentes: Pestaña 5 - Historial de Operaciones (ListaDoble)
+    private JTextArea txtHistEventoActual;
+    private JLabel lblHistContador;
+    private JComboBox<String> cmbHistOrdenRecorrido;
+    private DefaultTableModel modeloTablaHistorialGlobal;
+    private JTable tablaHistorialGlobal;
+    private RegistroHistorial eventoCursorActual;
+
+    // Componentes: Pestaña 6 - Benchmarks y Pruebas QA (Semanas 02 y 03)
     private JTextArea txtConsolaQA;
-    private JButton btnEjecutarBenchmark;
-    private JButton btnEjecutarPruebas;
+    private JButton btnEjecutarPruebasSem2;
+    private JButton btnEjecutarBenchmarkSem2;
+    private JButton btnEjecutarPruebasSem3;
+    private JButton btnEjecutarBenchmarkSem3;
     private JProgressBar barraProgresoQA;
 
     /**
@@ -118,12 +147,13 @@ public class VentanaSIGAU extends JFrame {
         cargarDatosIniciales();
         configurarVentana();
         inicializarComponentes();
+        this.eventoCursorActual = gestorSolicitudes.getGestorHistorial().irMasReciente();
         refrescarTodo();
     }
 
     /**
      * Precarga registros iniciales coherentes con {@code vista.Main} para
-     * demostración inmediata de flujos de Estudiante y Personal.
+     * demostración inmediata de flujos de Estudiante, Personal, Ventanillas e Historial.
      */
     private void cargarDatosIniciales() {
         gestorUsuarios.registrarUsuario(
@@ -140,17 +170,17 @@ public class VentanaSIGAU extends JFrame {
      * Configura título, dimensiones mínimas, centrado y layout principal del {@code JFrame}.
      */
     private void configurarVentana() {
-        setTitle("SIGAU v1.0 — Sistema Inteligente de Atención Universitaria (EPN)");
+        setTitle("SIGAU v2.0 — Sistema Inteligente de Atención Universitaria (EPN)");
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setSize(1200, 780);
-        setMinimumSize(new Dimension(1000, 680));
+        setSize(1240, 800);
+        setMinimumSize(new Dimension(1040, 700));
         setLocationRelativeTo(null);
         setLayout(new BorderLayout(0, 0));
         getContentPane().setBackground(COLOR_FONDO);
     }
 
     /**
-     * Ensambla el encabezado de indicadores y las cuatro pestañas funcionales.
+     * Ensambla el encabezado de indicadores y las seis pestañas funcionales.
      */
     private void inicializarComponentes() {
         add(crearEncabezado(), BorderLayout.NORTH);
@@ -160,9 +190,11 @@ public class VentanaSIGAU extends JFrame {
         pestanas.setBorder(new EmptyBorder(8, 12, 12, 12));
 
         pestanas.addTab("1. Portal Estudiante", crearPanelEstudiante());
-        pestanas.addTab("2. Gestión de Solicitudes (Personal)", crearPanelSolicitudes());
+        pestanas.addTab("2. Gestión de Solicitudes", crearPanelSolicitudes());
         pestanas.addTab("3. Usuarios y Dependencias", crearPanelUsuarios());
-        pestanas.addTab("4. Benchmarks y Pruebas QA", crearPanelQA());
+        pestanas.addTab("4. Ventanillas (ListaCircular)", crearPanelVentanillas());
+        pestanas.addTab("5. Historial (ListaDoble)", crearPanelHistorial());
+        pestanas.addTab("6. Benchmarks y Pruebas QA", crearPanelQA());
 
         add(pestanas, BorderLayout.CENTER);
     }
@@ -179,11 +211,11 @@ public class VentanaSIGAU extends JFrame {
         JPanel panelTitulo = new JPanel(new GridLayout(2, 1, 0, 2));
         panelTitulo.setOpaque(false);
 
-        JLabel lblTitulo = new JLabel("SIGAU v1.0 — Atención Universitaria");
+        JLabel lblTitulo = new JLabel("SIGAU v2.0 — Atención Universitaria");
         lblTitulo.setFont(new Font("SansSerif", Font.BOLD, 20));
         lblTitulo.setForeground(Color.WHITE);
 
-        JLabel lblSub = new JLabel("Escuela Politécnica Nacional | TAD Manuales: ArregloFijo, ArregloDinamico y TablaHash");
+        JLabel lblSub = new JLabel("Escuela Politécnica Nacional | TAD Manuales: Arreglos, TablaHash, ListaSimple, ListaDoble y ListaCircular");
         lblSub.setFont(new Font("SansSerif", Font.PLAIN, 12));
         lblSub.setForeground(new Color(203, 213, 225));
 
@@ -231,13 +263,6 @@ public class VentanaSIGAU extends JFrame {
     // PESTAÑA 1: PORTAL ESTUDIANTE
     // =========================================================================
 
-    /**
-     * Construye el portal de estudiante con registro de solicitud (validado por
-     * rol RN-01), consulta directa en Tabla Hash O(1) e historial personal con
-     * opción de cancelación en estado {@code PENDIENTE} (RN-06).
-     *
-     * @return panel configurado para el rol Estudiante
-     */
     private JPanel crearPanelEstudiante() {
         JPanel panel = new JPanel(new BorderLayout(12, 12));
         panel.setBackground(COLOR_FONDO);
@@ -354,10 +379,6 @@ public class VentanaSIGAU extends JFrame {
         return panel;
     }
 
-    /**
-     * Registra una nueva solicitud verificando que el usuario exista y sea
-     * instancia de {@link Estudiante} según la regla RN-01.
-     */
     private void accionCrearSolicitud() {
         String idEst = txtEstIdUsuario.getText().trim();
         String tramite = txtEstTramite.getText().trim();
@@ -389,6 +410,7 @@ public class VentanaSIGAU extends JFrame {
         txtEstTramite.setText("");
         txtEstBuscarSol.setText(creada.getIdSolicitud());
         txtEstHistorialId.setText(idEst);
+        eventoCursorActual = gestorSolicitudes.getGestorHistorial().irMasReciente();
         refrescarTodo();
         mostrarDetalleSolicitud(creada, -1);
         JOptionPane.showMessageDialog(this,
@@ -396,10 +418,6 @@ public class VentanaSIGAU extends JFrame {
                 "Registro Exitoso", JOptionPane.INFORMATION_MESSAGE);
     }
 
-    /**
-     * Consulta una solicitud por su identificador usando {@code TablaHash.buscar()}
-     * en tiempo promedio O(1) y muestra su detalle junto al tiempo en microsegundos.
-     */
     private void accionBuscarHashEstudiante() {
         String idSol = txtEstBuscarSol.getText().trim().toUpperCase();
         if (idSol.isEmpty()) {
@@ -418,12 +436,6 @@ public class VentanaSIGAU extends JFrame {
         }
     }
 
-    /**
-     * Filtra manualmente el {@link ArregloDinamico} de solicitudes para mostrar
-     * el historial del estudiante indicado.
-     *
-     * @param mostrarAlertas {@code true} para mostrar diálogos si el ID es inválido o no es estudiante
-     */
     private void accionConsultarHistorialEstudiante(boolean mostrarAlertas) {
         String idEst = txtEstHistorialId.getText().trim();
         modeloTablaHistorialEst.setRowCount(0);
@@ -453,7 +465,7 @@ public class VentanaSIGAU extends JFrame {
             return;
         }
 
-        ArregloDinamico<Solicitud> todas = gestorSolicitudes.obtenerTodas();
+        ArregloDinamico<Solicitud> todas = gestorSolicitudes.listarDesdeListaSimple();
         int encontradas = 0;
         for (int i = 0; i < todas.getTamano(); i++) {
             Solicitud s = todas.obtener(i);
@@ -469,13 +481,9 @@ public class VentanaSIGAU extends JFrame {
                 encontradas++;
             }
         }
-        lblEstResumenHistorial.setText(u.getNombre() + " — " + encontradas + " solicitud(es) registrada(s).");
+        lblEstResumenHistorial.setText(u.getNombre() + " — " + encontradas + " solicitud(es) registrada(s) [ListaSimple].");
     }
 
-    /**
-     * Habilita el botón de cancelación del estudiante únicamente cuando la fila
-     * seleccionada se encuentra en estado {@code PENDIENTE} (RN-06).
-     */
     private void actualizarBotonCancelarEstudiante() {
         int fila = tablaHistorialEst.getSelectedRow();
         if (fila < 0) {
@@ -486,10 +494,6 @@ public class VentanaSIGAU extends JFrame {
         btnEstCancelarSol.setEnabled("PENDIENTE".equals(estado));
     }
 
-    /**
-     * Cancela una solicitud desde el Portal Estudiante validando que cumpla
-     * estrictamente la regla RN-06 (solo cancelable mientras está {@code PENDIENTE}).
-     */
     private void accionCancelarSolicitudEstudiante() {
         int fila = tablaHistorialEst.getSelectedRow();
         if (fila < 0) {
@@ -513,6 +517,7 @@ public class VentanaSIGAU extends JFrame {
                 "Confirmar Cancelación", JOptionPane.YES_NO_OPTION);
         if (confirm == JOptionPane.YES_OPTION) {
             gestorSolicitudes.actualizarEstado(idSol, "CANCELADA");
+            eventoCursorActual = gestorSolicitudes.getGestorHistorial().irMasReciente();
             refrescarTodo();
             mostrarDetalleSolicitud(s, -1);
         }
@@ -545,14 +550,6 @@ public class VentanaSIGAU extends JFrame {
     // PESTAÑA 2: GESTIÓN DE SOLICITUDES (PERSONAL DE ATENCIÓN)
     // =========================================================================
 
-    /**
-     * Construye el módulo de administración de solicitudes para el personal de
-     * atención, integrando búsquedas (Hash, Binaria, Lineal), ordenamientos
-     * (QuickSort, Insertion Sort), edición de prioridad (RF-02) y control
-     * estricto de ciclo de vida (RN-06).
-     *
-     * @return panel configurado para el rol Personal de Atención
-     */
     private JPanel crearPanelSolicitudes() {
         JPanel panel = new JPanel(new BorderLayout(10, 10));
         panel.setBackground(COLOR_FONDO);
@@ -562,33 +559,44 @@ public class VentanaSIGAU extends JFrame {
         JPanel barraSuperior = new JPanel(new GridLayout(2, 1, 0, 8));
         barraSuperior.setOpaque(false);
 
-        JPanel filaBusqueda = crearPanelConTitulo("Búsqueda y Ordenamiento de Solicitudes (RF-03 / RF-04)");
-        filaBusqueda.setLayout(new FlowLayout(FlowLayout.LEFT, 10, 4));
-        txtPerBuscarSol = new JTextField(14);
+        JPanel filaBusqueda = crearPanelConTitulo("Búsqueda y Ordenamiento de Solicitudes (RF-03 / RF-04 / ListaSimple)");
+        filaBusqueda.setLayout(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        txtPerBuscarSol = new JTextField(12);
         cmbPerMetodoBusqueda = new JComboBox<>(new String[]{
                 "Tabla Hash O(1)",
                 "Búsqueda Binaria O(log n)",
-                "Búsqueda Lineal O(n)"
+                "Búsqueda Lineal O(n)",
+                "Lista Simple O(n)"
         });
         JButton btnBuscar = crearBoton("Buscar", COLOR_ACENTO);
         btnBuscar.addActionListener(e -> accionBuscarPersonal());
 
-        JButton btnQuickSort = crearBoton("Ordenar por ID (QuickSort)", COLOR_PRIMARIO);
+        JButton btnQuickSort = crearBoton("Ordenar ID (QuickSort)", COLOR_PRIMARIO);
         btnQuickSort.addActionListener(e -> accionOrdenarQuickSort());
 
-        JButton btnInsertion = crearBoton("Ordenar por Prioridad (Insertion Sort)", COLOR_PRIMARIO);
+        JButton btnInsertion = crearBoton("Ordenar Prioridad (Insertion)", COLOR_PRIMARIO);
         btnInsertion.addActionListener(e -> accionOrdenarInsertion());
+
+        btnPerAsignarVentanilla = crearBoton("Asignar Ventanilla (Round-Robin)", COLOR_EXITO);
+        btnPerAsignarVentanilla.setEnabled(false);
+        btnPerAsignarVentanilla.addActionListener(e -> accionAsignarVentanillaDesdeTabla());
+
+        btnPerEliminarSolicitud = crearBoton("Eliminar", COLOR_PELIGRO);
+        btnPerEliminarSolicitud.setEnabled(false);
+        btnPerEliminarSolicitud.addActionListener(e -> accionEliminarSolicitudPersonal());
 
         filaBusqueda.add(new JLabel("ID:"));
         filaBusqueda.add(txtPerBuscarSol);
-        filaBusqueda.add(new JLabel("Algoritmo:"));
+        filaBusqueda.add(new JLabel("Método:"));
         filaBusqueda.add(cmbPerMetodoBusqueda);
         filaBusqueda.add(btnBuscar);
-        filaBusqueda.add(Box.createHorizontalStrut(12));
+        filaBusqueda.add(Box.createHorizontalStrut(6));
         filaBusqueda.add(btnQuickSort);
         filaBusqueda.add(btnInsertion);
+        filaBusqueda.add(btnPerAsignarVentanilla);
+        filaBusqueda.add(btnPerEliminarSolicitud);
 
-        lblPerEstadoOperacion = new JLabel("Listo. Seleccione una fila para gestionar su estado (RN-06) o prioridad (RF-02).");
+        lblPerEstadoOperacion = new JLabel("Listo. Seleccione una fila para gestionar estado (RN-06), prioridad, ventanilla rotativa o eliminación.");
         lblPerEstadoOperacion.setFont(new Font("SansSerif", Font.ITALIC, 12));
         lblPerEstadoOperacion.setForeground(new Color(51, 65, 85));
         lblPerEstadoOperacion.setBorder(new EmptyBorder(0, 4, 0, 4));
@@ -657,15 +665,6 @@ public class VentanaSIGAU extends JFrame {
         return panel;
     }
 
-    /**
-     * Valida si una transición de estado cumple estrictamente el ciclo de vida
-     * definido en RN-06: {@code PENDIENTE -> EN_ATENCION -> FINALIZADA} o
-     * {@code PENDIENTE -> CANCELADA}.
-     *
-     * @param estadoActual  estado actual de la solicitud
-     * @param estadoDestino estado objetivo solicitado
-     * @return {@code true} si la transición es válida; {@code false} en caso contrario
-     */
     private boolean esTransicionValida(String estadoActual, String estadoDestino) {
         if (estadoActual == null || estadoDestino == null) {
             return false;
@@ -677,13 +676,6 @@ public class VentanaSIGAU extends JFrame {
         };
     }
 
-    /**
-     * Retorna el conjunto de estados siguientes permitidos para un estado dado
-     * conforme a RN-06.
-     *
-     * @param estadoActual estado actual de la solicitud
-     * @return arreglo de estados destino permitidos (vacío si es estado terminal)
-     */
     private String[] obtenerTransicionesPermitidas(String estadoActual) {
         if ("PENDIENTE".equals(estadoActual)) {
             return new String[]{"EN_ATENCION", "CANCELADA"};
@@ -694,10 +686,6 @@ public class VentanaSIGAU extends JFrame {
         return new String[0];
     }
 
-    /**
-     * Sincroniza los controles de cambio de estado y prioridad según la fila
-     * seleccionada en {@code tablaSolicitudes}.
-     */
     private void actualizarControlesSolicitudSeleccionada() {
         int fila = tablaSolicitudes.getSelectedRow();
         cmbPerNuevoEstado.removeAllItems();
@@ -708,6 +696,8 @@ public class VentanaSIGAU extends JFrame {
             btnCambiarEstado.setEnabled(false);
             cmbPerNuevaPrioridad.setEnabled(false);
             btnCambiarPrioridad.setEnabled(false);
+            btnPerAsignarVentanilla.setEnabled(false);
+            btnPerEliminarSolicitud.setEnabled(false);
             return;
         }
 
@@ -733,12 +723,11 @@ public class VentanaSIGAU extends JFrame {
         cmbPerNuevaPrioridad.setSelectedIndex(idxPrio);
         cmbPerNuevaPrioridad.setEnabled(esActiva);
         btnCambiarPrioridad.setEnabled(esActiva);
+
+        btnPerAsignarVentanilla.setEnabled("PENDIENTE".equals(estadoActual));
+        btnPerEliminarSolicitud.setEnabled(true);
     }
 
-    /**
-     * Ejecuta la búsqueda de solicitud en el módulo de Personal mediante el
-     * algoritmo elegido (Tabla Hash, Búsqueda Binaria o Búsqueda Lineal).
-     */
     private void accionBuscarPersonal() {
         String idSol = txtPerBuscarSol.getText().trim().toUpperCase();
         if (idSol.isEmpty()) {
@@ -758,9 +747,12 @@ public class VentanaSIGAU extends JFrame {
             resultado = gestorSolicitudes.buscarBinaria(idSol);
             nombreMetodo = "Búsqueda Binaria O(log n)";
             refrescarTablaSolicitudes();
-        } else {
+        } else if (metodo == 2) {
             resultado = gestorSolicitudes.buscarLineal(idSol);
             nombreMetodo = "Búsqueda Lineal O(n)";
+        } else {
+            resultado = gestorSolicitudes.buscarEnListaSimple(idSol);
+            nombreMetodo = "Lista Simple O(n)";
         }
         long dtNs = System.nanoTime() - t0;
 
@@ -798,10 +790,54 @@ public class VentanaSIGAU extends JFrame {
                 "Solicitudes ordenadas por Prioridad (1->3) mediante Insertion Sort en %.3f µs.", dtNs / 1000.0));
     }
 
-    /**
-     * Aplica una transición de estado sobre la solicitud seleccionada validando
-     * previamente la máquina de estados RN-06.
-     */
+    private void accionAsignarVentanillaDesdeTabla() {
+        int fila = tablaSolicitudes.getSelectedRow();
+        if (fila < 0) {
+            mostrarAdvertencia("Seleccione una solicitud en estado PENDIENTE.");
+            return;
+        }
+        String idSol = (String) modeloTablaSolicitudes.getValueAt(fila, 0);
+        Solicitud s = gestorSolicitudes.buscarPorHash(idSol);
+        if (s == null || !"PENDIENTE".equals(s.getEstado())) {
+            mostrarError("Solo se puede asignar ventanilla a solicitudes en estado PENDIENTE.");
+            return;
+        }
+
+        Ventanilla asignada = gestorSolicitudes.asignarVentanillaRotativa(idSol);
+        if (asignada == null) {
+            mostrarError("No se encontró una ventanilla disponible para " + s.getIdDependencia() + ".");
+            return;
+        }
+
+        eventoCursorActual = gestorSolicitudes.getGestorHistorial().irMasReciente();
+        refrescarTodo();
+        seleccionarSolicitudEnTabla(idSol);
+        lblPerEstadoOperacion.setText("Asignación Round-Robin: " + idSol + " → "
+                + asignada.getIdDependencia() + " Ventanilla #" + asignada.getNumero() + " (EN_ATENCION).");
+    }
+
+    private void accionEliminarSolicitudPersonal() {
+        int fila = tablaSolicitudes.getSelectedRow();
+        if (fila < 0) {
+            mostrarAdvertencia("Seleccione una solicitud de la tabla.");
+            return;
+        }
+        String idSol = (String) modeloTablaSolicitudes.getValueAt(fila, 0);
+        int confirm = JOptionPane.showConfirmDialog(this,
+                "¿Eliminar permanentemente la solicitud " + idSol
+                        + " de TablaHash, ArregloDinamico y ListaSimple?",
+                "Confirmar Eliminación", JOptionPane.YES_NO_OPTION);
+        if (confirm == JOptionPane.YES_OPTION) {
+            if (gestorSolicitudes.eliminarSolicitud(idSol)) {
+                eventoCursorActual = gestorSolicitudes.getGestorHistorial().irMasReciente();
+                refrescarTodo();
+                lblPerEstadoOperacion.setText("Solicitud " + idSol + " eliminada de todas las estructuras.");
+            } else {
+                mostrarError("No se pudo eliminar la solicitud " + idSol + ".");
+            }
+        }
+    }
+
     private void accionActualizarEstado() {
         int fila = tablaSolicitudes.getSelectedRow();
         if (fila < 0) {
@@ -822,6 +858,7 @@ public class VentanaSIGAU extends JFrame {
         }
 
         if (gestorSolicitudes.actualizarEstado(idSol, nuevoEstado)) {
+            eventoCursorActual = gestorSolicitudes.getGestorHistorial().irMasReciente();
             refrescarTodo();
             seleccionarSolicitudEnTabla(idSol);
             lblPerEstadoOperacion.setText("Estado de " + idSol + " actualizado a " + nuevoEstado + " (RN-06).");
@@ -830,10 +867,6 @@ public class VentanaSIGAU extends JFrame {
         }
     }
 
-    /**
-     * Modifica la prioridad (1 a 3) de una solicitud activa según RF-02 y RN-02,
-     * bloqueando cambios si ya fue finalizada o cancelada.
-     */
     private void accionActualizarPrioridad() {
         int fila = tablaSolicitudes.getSelectedRow();
         if (fila < 0) {
@@ -857,10 +890,12 @@ public class VentanaSIGAU extends JFrame {
             return;
         }
 
-        s.setPrioridad(nuevaPrioridad);
-        refrescarTodo();
-        seleccionarSolicitudEnTabla(idSol);
-        lblPerEstadoOperacion.setText("Prioridad de " + idSol + " actualizada a " + textoPrioridad(nuevaPrioridad) + ".");
+        if (gestorSolicitudes.actualizarPrioridad(idSol, nuevaPrioridad)) {
+            eventoCursorActual = gestorSolicitudes.getGestorHistorial().irMasReciente();
+            refrescarTodo();
+            seleccionarSolicitudEnTabla(idSol);
+            lblPerEstadoOperacion.setText("Prioridad de " + idSol + " actualizada a " + textoPrioridad(nuevaPrioridad) + ".");
+        }
     }
 
     private void seleccionarSolicitudEnTabla(String idSol) {
@@ -878,12 +913,6 @@ public class VentanaSIGAU extends JFrame {
     // PESTAÑA 3: USUARIOS Y DEPENDENCIAS
     // =========================================================================
 
-    /**
-     * Construye el módulo de gestión de usuarios (RF-01) y visualización del
-     * catálogo fijo de dependencias universitarias (RN-04).
-     *
-     * @return panel de gestión de usuarios y dependencias
-     */
     private JPanel crearPanelUsuarios() {
         JPanel panel = new JPanel(new BorderLayout(12, 12));
         panel.setBackground(COLOR_FONDO);
@@ -1052,6 +1081,10 @@ public class VentanaSIGAU extends JFrame {
             return;
         }
 
+        gestorSolicitudes.getGestorHistorial().registrarEvento(
+                "REGISTRAR_USUARIO", id, "[" + nuevo.getRol() + "] " + nombre);
+        eventoCursorActual = gestorSolicitudes.getGestorHistorial().irMasReciente();
+
         txtUsrId.setText("");
         txtUsrNombre.setText("");
         txtUsrCorreo.setText("");
@@ -1099,6 +1132,9 @@ public class VentanaSIGAU extends JFrame {
         if (nuevoCorreo == null || nuevoCorreo.trim().isEmpty()) return;
 
         if (gestorUsuarios.modificarCorreo(id, nuevoCorreo.trim())) {
+            gestorSolicitudes.getGestorHistorial().registrarEvento(
+                    "MODIFICAR_CORREO", id, correoActual + " -> " + nuevoCorreo.trim());
+            eventoCursorActual = gestorSolicitudes.getGestorHistorial().irMasReciente();
             refrescarTodo();
         } else {
             mostrarError("No se pudo actualizar el correo.");
@@ -1117,6 +1153,9 @@ public class VentanaSIGAU extends JFrame {
                 "Confirmar Eliminación", JOptionPane.YES_NO_OPTION);
         if (confirm == JOptionPane.YES_OPTION) {
             if (gestorUsuarios.eliminarUsuario(id)) {
+                gestorSolicitudes.getGestorHistorial().registrarEvento(
+                        "ELIMINAR_USUARIO", id, "Usuario eliminado del registro.");
+                eventoCursorActual = gestorSolicitudes.getGestorHistorial().irMasReciente();
                 refrescarTodo();
             } else {
                 mostrarError("No se pudo eliminar al usuario.");
@@ -1125,44 +1164,413 @@ public class VentanaSIGAU extends JFrame {
     }
 
     // =========================================================================
-    // PESTAÑA 4: BENCHMARKS Y PRUEBAS UNITARIAS (QA)
+    // PESTAÑA 4: VENTANILLAS ROTATIVAS (ListaCircular — SEMANA 03 / RF-04)
     // =========================================================================
 
-    /**
-     * Construye el módulo de evaluación algorítmica y verificación unitaria
-     * (RF-11 / RNF-04) con ejecución asíncrona mediante {@link SwingWorker}.
-     *
-     * @return panel de pruebas y benchmarks
-     */
+    private JPanel crearPanelVentanillas() {
+        JPanel panel = new JPanel(new BorderLayout(10, 10));
+        panel.setBackground(COLOR_FONDO);
+        panel.setBorder(new EmptyBorder(12, 12, 12, 12));
+
+        // --- Panel superior: Asignación Round-Robin + Filtro de Dependencia ---
+        JPanel panelSuperior = new JPanel(new GridLayout(2, 1, 0, 8));
+        panelSuperior.setOpaque(false);
+
+        JPanel panelAsignacion = crearPanelConTitulo("Asignación Rotativa Round-Robin (ListaCircular — O(1) — RF-04)");
+        panelAsignacion.setLayout(new FlowLayout(FlowLayout.LEFT, 10, 4));
+
+        cmbVentSolicitudPendiente = new JComboBox<>();
+        cmbVentSolicitudPendiente.setPreferredSize(new Dimension(340, 28));
+
+        JButton btnAsignarRotativa = crearBoton("Asignar Siguiente Ventanilla (Round-Robin)", COLOR_EXITO);
+        btnAsignarRotativa.addActionListener(e -> accionAsignarVentanillaPanel());
+
+        JButton btnLiberarVentanilla = crearBoton("Liberar Ventanilla Seleccionada", COLOR_ADVERTENCIA);
+        btnLiberarVentanilla.addActionListener(e -> accionLiberarVentanillaSeleccionada());
+
+        panelAsignacion.add(new JLabel("Solicitud PENDIENTE:"));
+        panelAsignacion.add(cmbVentSolicitudPendiente);
+        panelAsignacion.add(btnAsignarRotativa);
+        panelAsignacion.add(btnLiberarVentanilla);
+
+        JPanel panelFiltro = crearPanelConTitulo("Inspección del Anillo Circular por Dependencia");
+        panelFiltro.setLayout(new FlowLayout(FlowLayout.LEFT, 10, 4));
+
+        cmbVentDependenciaFiltro = new JComboBox<>();
+        cargarComboDependencias(cmbVentDependenciaFiltro);
+        cmbVentDependenciaFiltro.addActionListener(e -> refrescarTablaVentanillas());
+
+        lblVentDiagramaAnillo = new JLabel("Anillo: -");
+        lblVentDiagramaAnillo.setFont(new Font("Monospaced", Font.BOLD, 12));
+        lblVentDiagramaAnillo.setForeground(COLOR_PRIMARIO);
+
+        panelFiltro.add(new JLabel("Dependencia:"));
+        panelFiltro.add(cmbVentDependenciaFiltro);
+        panelFiltro.add(Box.createHorizontalStrut(12));
+        panelFiltro.add(lblVentDiagramaAnillo);
+
+        panelSuperior.add(panelAsignacion);
+        panelSuperior.add(panelFiltro);
+
+        // --- Centro: Tabla de ventanillas del anillo seleccionado ---
+        modeloTablaVentanillas = new DefaultTableModel(
+                new String[]{"Dependencia", "Ventanilla #", "Estado", "Solicitud Actual", "Total Atendidas"}, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+
+        tablaVentanillas = new JTable(modeloTablaVentanillas);
+        tablaVentanillas.setRowHeight(28);
+        tablaVentanillas.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        tablaVentanillas.getTableHeader().setFont(new Font("SansSerif", Font.BOLD, 12));
+        tablaVentanillas.getColumnModel().getColumn(2).setCellRenderer(new RenderizadorEstadoVentanilla());
+
+        // --- Pie: Estado de última operación rotativa ---
+        lblVentEstadoAnillo = new JLabel("Seleccione una solicitud PENDIENTE para asignarla equitativamente en la lista circular de su dependencia.");
+        lblVentEstadoAnillo.setFont(new Font("SansSerif", Font.ITALIC, 12));
+        lblVentEstadoAnillo.setForeground(new Color(51, 65, 85));
+        lblVentEstadoAnillo.setBorder(new EmptyBorder(4, 4, 2, 4));
+
+        panel.add(panelSuperior, BorderLayout.NORTH);
+        panel.add(new JScrollPane(tablaVentanillas), BorderLayout.CENTER);
+        panel.add(lblVentEstadoAnillo, BorderLayout.SOUTH);
+        return panel;
+    }
+
+    private void accionAsignarVentanillaPanel() {
+        String seleccion = (String) cmbVentSolicitudPendiente.getSelectedItem();
+        if (seleccion == null || seleccion.startsWith("(")) {
+            mostrarAdvertencia("No existen solicitudes en estado PENDIENTE para asignar.");
+            return;
+        }
+        String idSol = seleccion.split(" ")[0].trim();
+        Solicitud sol = gestorSolicitudes.buscarPorHash(idSol);
+        if (sol == null) {
+            mostrarError("No se encontró la solicitud " + idSol + ".");
+            return;
+        }
+
+        long t0 = System.nanoTime();
+        Ventanilla asignada = gestorSolicitudes.asignarVentanillaRotativa(idSol);
+        long dtNs = System.nanoTime() - t0;
+
+        if (asignada == null) {
+            mostrarError("No fue posible asignar ventanilla para " + sol.getIdDependencia() + ".");
+            return;
+        }
+
+        // Posicionar el filtro en la dependencia asignada para visualizar la rotación en vivo
+        for (int i = 0; i < cmbVentDependenciaFiltro.getItemCount(); i++) {
+            Dependencia d = cmbVentDependenciaFiltro.getItemAt(i);
+            if (d.getIdDependencia().equals(asignada.getIdDependencia())) {
+                cmbVentDependenciaFiltro.setSelectedIndex(i);
+                break;
+            }
+        }
+
+        eventoCursorActual = gestorSolicitudes.getGestorHistorial().irMasReciente();
+        refrescarTodo();
+        lblVentEstadoAnillo.setText(String.format(
+                "[ListaCircular O(1)] %s asignada a %s Ventanilla #%d (%.3f µs) — Atendidas en ventanilla: %d.",
+                idSol, asignada.getIdDependencia(), asignada.getNumero(), dtNs / 1000.0, asignada.getTotalAtendidas()));
+    }
+
+    private void accionLiberarVentanillaSeleccionada() {
+        int fila = tablaVentanillas.getSelectedRow();
+        if (fila < 0) {
+            mostrarAdvertencia("Seleccione una ventanilla de la tabla para liberarla.");
+            return;
+        }
+        Dependencia dep = (Dependencia) cmbVentDependenciaFiltro.getSelectedItem();
+        if (dep == null) return;
+
+        int numVent = (Integer) modeloTablaVentanillas.getValueAt(fila, 1);
+        GestorVentanillas gv = gestorSolicitudes.getGestorVentanillas();
+        ArregloDinamico<Ventanilla> lista = gv.listarVentanillas(dep.getIdDependencia());
+
+        for (int i = 0; i < lista.getTamano(); i++) {
+            Ventanilla v = lista.obtener(i);
+            if (v.getNumero() == numVent) {
+                if ("LIBRE".equals(v.getEstado())) {
+                    mostrarAdvertencia("La Ventanilla #" + numVent + " ya se encuentra LIBRE.");
+                    return;
+                }
+                String solPrevia = v.getIdSolicitudActual();
+                v.liberar();
+                gestorSolicitudes.getGestorHistorial().registrarEvento(
+                        "LIBERAR_VENTANILLA",
+                        dep.getIdDependencia() + "-V" + numVent,
+                        "Ventanilla liberada (atención previa: " + solPrevia + ")");
+                eventoCursorActual = gestorSolicitudes.getGestorHistorial().irMasReciente();
+                refrescarTodo();
+                lblVentEstadoAnillo.setText("Ventanilla #" + numVent + " de " + dep.getIdDependencia() + " liberada.");
+                return;
+            }
+        }
+    }
+
+    private void refrescarComboSolicitudesPendientesVentanilla() {
+        cmbVentSolicitudPendiente.removeAllItems();
+        ArregloDinamico<Solicitud> todas = gestorSolicitudes.listarDesdeListaSimple();
+        int pendientes = 0;
+        for (int i = 0; i < todas.getTamano(); i++) {
+            Solicitud s = todas.obtener(i);
+            if ("PENDIENTE".equals(s.getEstado())) {
+                cmbVentSolicitudPendiente.addItem(
+                        s.getIdSolicitud() + " [" + s.getIdDependencia() + "] P" + s.getPrioridad() + " — " + s.getTipoTramite());
+                pendientes++;
+            }
+        }
+        if (pendientes == 0) {
+            cmbVentSolicitudPendiente.addItem("(Sin solicitudes pendientes)");
+        }
+    }
+
+    private void refrescarTablaVentanillas() {
+        modeloTablaVentanillas.setRowCount(0);
+        Dependencia dep = (Dependencia) cmbVentDependenciaFiltro.getSelectedItem();
+        if (dep == null) return;
+
+        ArregloDinamico<Ventanilla> anillo = gestorSolicitudes.getGestorVentanillas()
+                .listarVentanillas(dep.getIdDependencia());
+        StringBuilder diagrama = new StringBuilder("Anillo Circular: ");
+        for (int i = 0; i < anillo.getTamano(); i++) {
+            Ventanilla v = anillo.obtener(i);
+            modeloTablaVentanillas.addRow(new Object[]{
+                    v.getIdDependencia(),
+                    v.getNumero(),
+                    v.getEstado(),
+                    v.getIdSolicitudActual(),
+                    v.getTotalAtendidas()
+            });
+            diagrama.append("[V").append(v.getNumero()).append("] → ");
+        }
+        if (anillo.getTamano() > 0) {
+            diagrama.append("[V").append(anillo.obtener(0).getNumero()).append("] (cíclico)");
+        } else {
+            diagrama.append("(vacío)");
+        }
+        lblVentDiagramaAnillo.setText(diagrama.toString());
+    }
+
+    // =========================================================================
+    // PESTAÑA 5: HISTORIAL DE OPERACIONES (ListaDoble — SEMANA 03)
+    // =========================================================================
+
+    private JPanel crearPanelHistorial() {
+        JPanel panel = new JPanel(new BorderLayout(10, 10));
+        panel.setBackground(COLOR_FONDO);
+        panel.setBorder(new EmptyBorder(12, 12, 12, 12));
+
+        // --- Panel superior: Navegación bidireccional O(1) sobre ListaDoble ---
+        JPanel panelNavegador = crearPanelConTitulo("Navegador Bidireccional del Historial (ListaDoble — Cursor O(1))");
+        panelNavegador.setLayout(new BorderLayout(8, 8));
+
+        JPanel barraNav = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
+        barraNav.setOpaque(false);
+
+        JButton btnInicio = crearBoton("⏮ Más Antiguo", COLOR_PRIMARIO);
+        btnInicio.addActionListener(e -> {
+            RegistroHistorial r = gestorSolicitudes.getGestorHistorial().irMasAntiguo();
+            if (r != null) {
+                eventoCursorActual = r;
+                actualizarVisorCursorHistorial();
+            }
+        });
+
+        JButton btnAnterior = crearBoton("◀ Anterior (O(1))", COLOR_ACENTO);
+        btnAnterior.addActionListener(e -> {
+            RegistroHistorial r = gestorSolicitudes.getGestorHistorial().eventoAnterior();
+            if (r != null) {
+                eventoCursorActual = r;
+                actualizarVisorCursorHistorial();
+            } else {
+                mostrarAdvertencia("Ya se encuentra en el evento más antiguo de la ListaDoble.");
+            }
+        });
+
+        JButton btnSiguiente = crearBoton("Siguiente (O(1)) ▶", COLOR_ACENTO);
+        btnSiguiente.addActionListener(e -> {
+            RegistroHistorial r = gestorSolicitudes.getGestorHistorial().siguienteEvento();
+            if (r != null) {
+                eventoCursorActual = r;
+                actualizarVisorCursorHistorial();
+            } else {
+                mostrarAdvertencia("Ya se encuentra en el evento más reciente de la ListaDoble.");
+            }
+        });
+
+        JButton btnFinal = crearBoton("Más Reciente ⏭", COLOR_PRIMARIO);
+        btnFinal.addActionListener(e -> {
+            RegistroHistorial r = gestorSolicitudes.getGestorHistorial().irMasReciente();
+            if (r != null) {
+                eventoCursorActual = r;
+                actualizarVisorCursorHistorial();
+            }
+        });
+
+        lblHistContador = new JLabel("Total eventos en ListaDoble: 0");
+        lblHistContador.setFont(new Font("SansSerif", Font.BOLD, 12));
+        lblHistContador.setForeground(COLOR_PRIMARIO);
+
+        barraNav.add(btnInicio);
+        barraNav.add(btnAnterior);
+        barraNav.add(btnSiguiente);
+        barraNav.add(btnFinal);
+        barraNav.add(Box.createHorizontalStrut(14));
+        barraNav.add(lblHistContador);
+
+        txtHistEventoActual = new JTextArea(4, 40);
+        txtHistEventoActual.setEditable(false);
+        txtHistEventoActual.setFont(new Font("Monospaced", Font.PLAIN, 12));
+        txtHistEventoActual.setBackground(new Color(248, 250, 252));
+        txtHistEventoActual.setBorder(new EmptyBorder(8, 10, 8, 10));
+
+        panelNavegador.add(barraNav, BorderLayout.NORTH);
+        panelNavegador.add(new JScrollPane(txtHistEventoActual), BorderLayout.CENTER);
+
+        // --- Centro: Tabla completa con selector de recorrido adelante/atrás ---
+        JPanel panelTabla = crearPanelConTitulo("Bitácora Completa de Auditoría (Recorrido Adelante / Atrás)");
+        panelTabla.setLayout(new BorderLayout(8, 8));
+
+        JPanel barraOrden = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
+        barraOrden.setOpaque(false);
+        cmbHistOrdenRecorrido = new JComboBox<>(new String[]{
+                "Más recientes primero (recorrerAtras: Cola → Cabeza)",
+                "Orden cronológico (recorrerAdelante: Cabeza → Cola)"
+        });
+        cmbHistOrdenRecorrido.addActionListener(e -> refrescarTablaHistorialGlobal());
+
+        barraOrden.add(new JLabel("Dirección de recorrido:"));
+        barraOrden.add(cmbHistOrdenRecorrido);
+
+        modeloTablaHistorialGlobal = new DefaultTableModel(
+                new String[]{"ID Registro", "Fecha / Hora", "Operación", "Entidad", "Detalle"}, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+
+        tablaHistorialGlobal = new JTable(modeloTablaHistorialGlobal);
+        tablaHistorialGlobal.setRowHeight(24);
+        tablaHistorialGlobal.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        tablaHistorialGlobal.getTableHeader().setFont(new Font("SansSerif", Font.BOLD, 12));
+
+        panelTabla.add(barraOrden, BorderLayout.NORTH);
+        panelTabla.add(new JScrollPane(tablaHistorialGlobal), BorderLayout.CENTER);
+
+        panel.add(panelNavegador, BorderLayout.NORTH);
+        panel.add(panelTabla, BorderLayout.CENTER);
+        return panel;
+    }
+
+    private void refrescarTablaHistorialGlobal() {
+        GestorHistorial gh = gestorSolicitudes.getGestorHistorial();
+        lblHistContador.setText("Total eventos en ListaDoble: " + gh.getTotalEventos());
+
+        modeloTablaHistorialGlobal.setRowCount(0);
+        ArregloDinamico<RegistroHistorial> lista = (cmbHistOrdenRecorrido.getSelectedIndex() == 0)
+                ? gh.listarMasRecientesPrimero()
+                : gh.listarCronologico();
+
+        for (int i = 0; i < lista.getTamano(); i++) {
+            RegistroHistorial r = lista.obtener(i);
+            modeloTablaHistorialGlobal.addRow(new Object[]{
+                    r.getIdRegistro(),
+                    r.getFechaHora(),
+                    r.getTipoOperacion(),
+                    r.getIdEntidad(),
+                    r.getDetalle()
+            });
+        }
+        actualizarVisorCursorHistorial();
+    }
+
+    private void actualizarVisorCursorHistorial() {
+        if (eventoCursorActual == null) {
+            txtHistEventoActual.setText("No existen eventos registrados en el historial.");
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("CURSOR ACTUAL EN LISTA DOBLE\n");
+        sb.append("ID: ").append(eventoCursorActual.getIdRegistro())
+                .append("  |  Fecha/Hora: ").append(eventoCursorActual.getFechaHora())
+                .append("  |  Operación: [").append(eventoCursorActual.getTipoOperacion()).append("]\n");
+        sb.append("Entidad: ").append(eventoCursorActual.getIdEntidad())
+                .append("  |  Detalle: ").append(eventoCursorActual.getDetalle());
+        txtHistEventoActual.setText(sb.toString());
+
+        // Resaltar en la tabla el evento apuntado por el cursor
+        for (int i = 0; i < modeloTablaHistorialGlobal.getRowCount(); i++) {
+            if (eventoCursorActual.getIdRegistro().equals(modeloTablaHistorialGlobal.getValueAt(i, 0))) {
+                tablaHistorialGlobal.setRowSelectionInterval(i, i);
+                tablaHistorialGlobal.scrollRectToVisible(tablaHistorialGlobal.getCellRect(i, 0, true));
+                break;
+            }
+        }
+    }
+
+    // =========================================================================
+    // PESTAÑA 6: BENCHMARKS Y PRUEBAS UNITARIAS (SEMANAS 02 Y 03)
+    // =========================================================================
+
     private JPanel crearPanelQA() {
         JPanel panel = new JPanel(new BorderLayout(10, 10));
         panel.setBackground(COLOR_FONDO);
         panel.setBorder(new EmptyBorder(12, 12, 12, 12));
 
-        JPanel barraControles = crearPanelConTitulo("Módulo de Evaluación Algorítmica y Verificación (RF-11)");
-        barraControles.setLayout(new FlowLayout(FlowLayout.LEFT, 10, 6));
+        JPanel panelControles = crearPanelConTitulo("Módulo de Evaluación Algorítmica y Verificación (Semanas 02 y 03)");
+        panelControles.setLayout(new GridLayout(2, 1, 0, 6));
 
-        btnEjecutarPruebas = crearBoton("Ejecutar Pruebas Unitarias (PU-01 a PF-02)", COLOR_EXITO);
-        btnEjecutarPruebas.addActionListener(e -> ejecutarTareaEnConsola(
+        JPanel filaSem2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 2));
+        filaSem2.setOpaque(false);
+
+        btnEjecutarPruebasSem2 = crearBoton("Pruebas Unitarias Sem 02", COLOR_EXITO);
+        btnEjecutarPruebasSem2.addActionListener(e -> ejecutarTareaEnConsola(
                 "Ejecutando PruebasUnitariasSemana2...",
                 PruebasUnitariasSemana2::ejecutarTodas));
 
-        btnEjecutarBenchmark = crearBoton("Ejecutar Benchmark Completo (N = 100 .. 50,000)", COLOR_ACENTO);
-        btnEjecutarBenchmark.addActionListener(e -> ejecutarTareaEnConsola(
+        btnEjecutarBenchmarkSem2 = crearBoton("Benchmark Sem 02 (Hash / Orden N=100..50k)", COLOR_ACENTO);
+        btnEjecutarBenchmarkSem2.addActionListener(e -> ejecutarTareaEnConsola(
                 "Ejecutando BenchmarkSemana2 (puede tardar ~15-30s en Insertion Sort N=50,000)...",
                 BenchmarkSemana2::ejecutarPruebasCompletas));
+
+        filaSem2.add(new JLabel("Semana 02:"));
+        filaSem2.add(btnEjecutarPruebasSem2);
+        filaSem2.add(btnEjecutarBenchmarkSem2);
+
+        JPanel filaSem3 = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 2));
+        filaSem3.setOpaque(false);
+
+        btnEjecutarPruebasSem3 = crearBoton("Pruebas Unitarias Sem 03 (Listas)", COLOR_EXITO);
+        btnEjecutarPruebasSem3.addActionListener(e -> ejecutarTareaEnConsola(
+                "Ejecutando PruebasUnitariasSemana3 (ListaSimple, ListaDoble, ListaCircular)...",
+                () -> PruebasUnitariasSemana3.main(new String[0])));
+
+        btnEjecutarBenchmarkSem3 = crearBoton("Benchmark Sem 03 (Listas vs Arreglo N=100..50k)", COLOR_PRIMARIO);
+        btnEjecutarBenchmarkSem3.addActionListener(e -> ejecutarTareaEnConsola(
+                "Ejecutando BenchmarkSemana3 (Listas Enlazadas vs. ArregloDinamico)...",
+                BenchmarkSemana3::ejecutarSuiteCompleta));
 
         JButton btnLimpiar = crearBoton("Limpiar Consola", new Color(100, 116, 139));
         btnLimpiar.addActionListener(e -> txtConsolaQA.setText(""));
 
         barraProgresoQA = new JProgressBar();
-        barraProgresoQA.setPreferredSize(new Dimension(160, 22));
+        barraProgresoQA.setPreferredSize(new Dimension(150, 22));
         barraProgresoQA.setVisible(false);
 
-        barraControles.add(btnEjecutarPruebas);
-        barraControles.add(btnEjecutarBenchmark);
-        barraControles.add(btnLimpiar);
-        barraControles.add(barraProgresoQA);
+        filaSem3.add(new JLabel("Semana 03:"));
+        filaSem3.add(btnEjecutarPruebasSem3);
+        filaSem3.add(btnEjecutarBenchmarkSem3);
+        filaSem3.add(Box.createHorizontalStrut(8));
+        filaSem3.add(btnLimpiar);
+        filaSem3.add(barraProgresoQA);
+
+        panelControles.add(filaSem2);
+        panelControles.add(filaSem3);
 
         txtConsolaQA = new JTextArea();
         txtConsolaQA.setEditable(false);
@@ -1171,23 +1579,22 @@ public class VentanaSIGAU extends JFrame {
         txtConsolaQA.setForeground(new Color(226, 232, 240));
         txtConsolaQA.setCaretColor(Color.WHITE);
         txtConsolaQA.setBorder(new EmptyBorder(12, 12, 12, 12));
-        txtConsolaQA.setText("Consola lista. Presione un botón superior para iniciar la ejecución.\n");
+        txtConsolaQA.setText("Consola lista. Seleccione una suite de pruebas o benchmark de Semana 02 o Semana 03.\n");
 
-        panel.add(barraControles, BorderLayout.NORTH);
+        panel.add(panelControles, BorderLayout.NORTH);
         panel.add(new JScrollPane(txtConsolaQA), BorderLayout.CENTER);
         return panel;
     }
 
-    /**
-     * Ejecuta una tarea en segundo plano redirigiendo {@code System.out} hacia
-     * el área de texto de la pestaña QA sin bloquear el hilo de eventos Swing.
-     *
-     * @param mensajeInicio mensaje descriptivo inicial mostrado en consola
-     * @param tarea         procedimiento a ejecutar en segundo plano
-     */
+    private void establecerEstadoBotonesQA(boolean habilitado) {
+        btnEjecutarPruebasSem2.setEnabled(habilitado);
+        btnEjecutarBenchmarkSem2.setEnabled(habilitado);
+        btnEjecutarPruebasSem3.setEnabled(habilitado);
+        btnEjecutarBenchmarkSem3.setEnabled(habilitado);
+    }
+
     private void ejecutarTareaEnConsola(String mensajeInicio, Runnable tarea) {
-        btnEjecutarBenchmark.setEnabled(false);
-        btnEjecutarPruebas.setEnabled(false);
+        establecerEstadoBotonesQA(false);
         barraProgresoQA.setIndeterminate(true);
         barraProgresoQA.setVisible(true);
         txtConsolaQA.append("\n>>> " + mensajeInicio + "\n");
@@ -1246,8 +1653,7 @@ public class VentanaSIGAU extends JFrame {
             protected void done() {
                 barraProgresoQA.setIndeterminate(false);
                 barraProgresoQA.setVisible(false);
-                btnEjecutarBenchmark.setEnabled(true);
-                btnEjecutarPruebas.setEnabled(true);
+                establecerEstadoBotonesQA(true);
                 txtConsolaQA.append(">>> Proceso finalizado.\n");
             }
         };
@@ -1258,13 +1664,13 @@ public class VentanaSIGAU extends JFrame {
     // SINCRONIZACIÓN DE TABLAS Y KPIs
     // =========================================================================
 
-    /**
-     * Sincroniza todas las tablas, controles dependientes de selección y tarjetas KPI.
-     */
     private void refrescarTodo() {
         refrescarTablaSolicitudes();
         refrescarTablaUsuarios();
         refrescarTablaDependencias();
+        refrescarComboSolicitudesPendientesVentanilla();
+        refrescarTablaVentanillas();
+        refrescarTablaHistorialGlobal();
         accionConsultarHistorialEstudiante(false);
         actualizarControlesSolicitudSeleccionada();
         actualizarKpis();
@@ -1402,9 +1808,6 @@ public class VentanaSIGAU extends JFrame {
         JOptionPane.showMessageDialog(this, msg, "Error", JOptionPane.ERROR_MESSAGE);
     }
 
-    /**
-     * Renderizador visual para celdas de prioridad en tablas de solicitudes.
-     */
     private static class RenderizadorPrioridad extends DefaultTableCellRenderer {
         @Override
         public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
@@ -1428,9 +1831,6 @@ public class VentanaSIGAU extends JFrame {
         }
     }
 
-    /**
-     * Renderizador visual para celdas de estado según el ciclo de vida RN-06.
-     */
     private static class RenderizadorEstado extends DefaultTableCellRenderer {
         @Override
         public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
@@ -1461,8 +1861,27 @@ public class VentanaSIGAU extends JFrame {
         }
     }
 
+    private static class RenderizadorEstadoVentanilla extends DefaultTableCellRenderer {
+        @Override
+        public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
+                                                       boolean hasFocus, int row, int column) {
+            Component c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
+            setHorizontalAlignment(SwingConstants.CENTER);
+            if (!isSelected && value != null) {
+                if ("LIBRE".equals(value.toString())) {
+                    c.setBackground(new Color(220, 252, 231));
+                    c.setForeground(new Color(22, 101, 52));
+                } else {
+                    c.setBackground(new Color(219, 234, 254));
+                    c.setForeground(new Color(30, 64, 175));
+                }
+            }
+            return c;
+        }
+    }
+
     /**
-     * Punto de entrada para ejecutar la interfaz gráfica de SIGAU v1.0.
+     * Punto de entrada para ejecutar la interfaz gráfica de SIGAU v2.0.
      *
      * @param args argumentos de línea de comandos (no utilizados)
      */
