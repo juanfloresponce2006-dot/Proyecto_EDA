@@ -70,7 +70,7 @@ public class VentanaLogin extends JFrame {
         lblTit.setFont(new Font("SansSerif", Font.BOLD, 20));
         lblTit.setForeground(Color.WHITE);
 
-        JLabel lblSub = new JLabel("Escuela Politécnica Nacional | Autenticación por Roles (RBAC)", SwingConstants.CENTER);
+        JLabel lblSub = new JLabel("Escuela Politécnica Nacional", SwingConstants.CENTER);
         lblSub.setFont(new Font("SansSerif", Font.PLAIN, 12));
         lblSub.setForeground(new Color(203, 213, 225));
 
