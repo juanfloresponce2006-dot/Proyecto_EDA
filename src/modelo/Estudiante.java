@@ -5,7 +5,12 @@ public class Estudiante extends Usuario {
     private int semestre;
 
     public Estudiante(String idUsuario, String nombre, String correo, String carrera, int semestre) {
-        super(idUsuario, nombre, correo, "ESTUDIANTE");
+        this(idUsuario, nombre, correo, carrera, semestre, "");
+    }
+
+    public Estudiante(String idUsuario, String nombre, String correo,
+                      String carrera, int semestre, String contrasenaHash) {
+        super(idUsuario, nombre, correo, "ESTUDIANTE", contrasenaHash);
         this.carrera = carrera;
         this.semestre = semestre;
     }
